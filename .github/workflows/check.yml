@@ -1,0 +1,16 @@
+name: Firmware checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++11 -Wall -Wextra -Werror tests/controller.cpp -o /tmp/controller && /tmp/controller
+      - uses: arduino/setup-arduino-cli@v2
+      - run: |
+          arduino-cli core update-index
+          arduino-cli core install arduino:avr@1.8.8
+          arduino-cli lib install hd44780@1.3.2
+          arduino-cli compile --fqbn arduino:avr:uno HelmetInterlock
