@@ -1,46 +1,105 @@
-# Helmet interlock • Arduino Uno R3
+# HelmetLock
 
-A bench demonstration of a helmet requirement for a handle lock. Two switches simulate head presence and chin buckle closure. The Uno lights its built-in LED and sends one release pulse on D8. A 16×2 LCD and the serial monitor show progress.
+**Can a two-wheeler check for a helmet before a ride begins?** This Arduino proof of concept tests one part of that decision. Two switches represent a rider wearing a helmet and fastening the chin strap. The built-in LED flashes once when both checks pass.
 
-**Keep this off a vehicle.** Use the LED for the first build. A steering lock engaging in motion can cause loss of control. This sketch has no speed input, ignition authorization, mechanical position feedback or independent safety circuit. It cannot verify who is wearing the helmet or whether the latch opened. Never use a mechanism that locks when power drops. See [UN Regulation 62, general specifications](https://eur-lex.europa.eu/eli/reg/2013/62/oj/eng) for steering-lock safety context.
+[Watch the controller simulation (MP4)](docs/demo.mp4) · [Read the pitch deck (PDF)](docs/pitch.pdf) · [Open the bench guide](docs/bench.md)
 
-## Bench wiring
+## 1. Theme and problem
 
-Use a USB-powered Uno R3, two normally open switches and jumper wires. The display is optional. The [Uno pinout](https://docs.arduino.cc/static/c57a658e0f7afad334f6f73e82dfd83d/A000066-full-pinout.pdf) shows the headers.
+**Road safety for two-wheeler riders.** A rider can fasten a helmet to a handlebar or close its buckle while leaving it on the seat. Detecting a nearby helmet or a closed buckle alone misses that distinction. HelmetLock proposes checking for both head presence and a fastened strap before allowing a start.
 
-| Uno | Connect to |
-| --- | --- |
-| D2 | Head switch to GND, closed when present |
-| D3 | Buckle switch to GND, closed when fastened |
-| A4 / A5 | Optional 5 V HD44780 I²C backpack SDA / SCL respectively |
-| 5V / GND | LCD VCC / GND |
-| D8 | Leave disconnected for LED testing. Optional active-HIGH 5 V logic module input with common ground and 10 kΩ pull-down to GND for reset |
-| Built-in LED | Mirrors D8 during the sketch. Ignore bootloader flashes during reset |
+## 2. Solution overview
 
-Both inputs use internal pull-ups. An open wire reads inactive. A short to ground after startup can mimic a closed switch. Use dry contacts or compatible active-low open-collector outputs. Test on a fixture without altering a protective helmet.
+The proposal targets two-wheeler manufacturers, delivery fleets and families sharing a vehicle. The [pitch deck](docs/pitch.pdf) describes a paired helmet that sends its identity and sensor readings wirelessly to a vehicle controller. The controller would check those signals at each start attempt.
 
-The photo does not identify the actuator or driver. D8 is a logic signal only. Never connect a motor, bare relay coil, solenoid or vehicle supply directly to the Uno. An active-low module would invert the behavior. A hobby servo or reversing DC motor requires a different driver or control signal. For a separate bench latch, verify its electrical ratings, protection, independent pulse limit and mechanical retention before selecting a driver. The 350 ms demo pulse is arbitrary.
+| Feature | Current proof of concept | Proposed vehicle system |
+| --- | --- | --- |
+| Helmet inputs | Two wired switches | Wear and chin-strap sensors |
+| Identity | No pairing | Authorised helmet over a protected wireless link |
+| Decision | Automatic after both inputs hold | Check on a start request |
+| Output | LED and D8 logic pulse | Starter permission |
+| After permission | Manual reset for another trial | Warn on removal and check again before restart |
 
-## Run the demo
+**Bench use only.** Keep the circuit disconnected from steering, ignition and starter hardware. The firmware cannot confirm physical unlocking. It never sends a steering-lock command or cuts a running engine.
 
-1. In Arduino IDE install Arduino AVR Boards and the **hd44780** library by Bill Perry, even if omitting the LCD. Open [HelmetInterlock.ino](HelmetInterlock/HelmetInterlock.ino), select Arduino Uno and the USB port, then upload.
-2. Open Serial Monitor at 9600 baud. Leave both switches open for at least 300 ms after startup. A closed switch at boot keeps the startup check active.
-3. Close one switch. The LED should stay off. Close both for less than 1.5 seconds and release one. The waiting prompt returns.
-4. Hold both closed for 1.5 seconds. Expect a single 350 ms flash and “Pulse sent”. Opening either switch during the flash cuts it short and displays “Pulse stopped”.
-5. Open and close the switches again. No second pulse should occur. Reset with both open to repeat. Power cycling also resets the controller. There is no lock output.
+## 3. How it works
 
-Timing uses sampled inputs and millis(). A hung processor could hold D8 high. The display reports commands only.
+![Two normally open switches connect D2 and D3 to ground. An optional LCD uses A4 and A5. D8 remains disconnected.](docs/wiring.png)
 
-## Reproduce the checks
+The [Arduino sketch](HelmetInterlock/HelmetInterlock.ino) reads both switches with internal pull-ups. Closing a switch pulls the corresponding pin LOW. The [controller](HelmetInterlock/Interlock.h) applies three timing rules.
 
-From the repository root with Arduino CLI and a C++11 compiler installed, run
+1. **Startup** — Both switches must be open together for 300 ms. A switch held closed at reset prevents the test from starting.
+2. **Verification** — Both must then stay closed for 1,500 ms. If either opens, timing starts over on the next joint closure.
+3. **Permission** — D8 and the built-in LED go HIGH for up to 350 ms. Opening either switch ends the pulse early. After completion or interruption, only a reset starts a new trial.
+
+The LCD and serial monitor report “Pulse sent” or “Pulse stopped”. The pulse represents permission only.
+
+## 4. Setup and run
+
+### Without hardware
+
+From the repository root, use a C++11 compiler to run the assertions and replay the same inputs used in the video.
 
 ```sh
-c++ -std=c++11 -Wall -Wextra -Werror tests/controller.cpp -o /tmp/helmet-test && /tmp/helmet-test
-arduino-cli core update-index
-arduino-cli core install arduino:avr@1.8.8
-arduino-cli lib install hd44780@1.3.2
-arduino-cli compile --fqbn arduino:avr:uno HelmetInterlock
+c++ -std=c++11 -Wall -Wextra -Werror tests/controller.cpp -o /tmp/helmet-test
+/tmp/helmet-test
+c++ -std=c++11 tests/demo.cpp -o /tmp/helmet-demo
+/tmp/helmet-demo > /tmp/helmet-demo.csv
+awk -F, 's!=$4 {print;s=$4}' /tmp/helmet-demo.csv
 ```
 
-GitHub Actions runs both checks. Tests cover startup, single inputs, interrupted detection, pulse duration, cancellation, one-shot behavior and timer rollover. Hardware must be checked separately.
+Expect `All interlock tests passed` and the [recorded state transitions](docs/transitions.csv). [The demo program](tests/demo.cpp) samples simulated inputs every 10 ms. No datasets, accounts or trained models are required.
+
+### With an Arduino Uno R3
+
+1. With USB unplugged, wire one switch between D2 and GND and another between D3 and GND. Leave D8 open. For the optional LCD, connect SDA to A4, SCL to A5, VCC to 5V and GND to GND.
+2. Install Arduino AVR Boards 1.8.8 and Bill Perry’s **hd44780** library 1.3.2 in Arduino IDE. The sketch needs the library even without a display.
+3. Connect USB, open [HelmetInterlock.ino](HelmetInterlock/HelmetInterlock.ino), select Arduino Uno and the correct port, then upload. Open Serial Monitor at 9600 baud.
+4. Start with both switches open. Close just one and check that the LED stays off. Close both for two seconds and look for one brief flash. Release both and try again to verify that a second flash requires reset.
+
+See the [bench guide](docs/bench.md) for command-line builds, reset behavior and electrical limitations.
+
+## 5. Data or components
+
+These are **planning allowances in Indian rupees**, excluding shipping and a computer. The estimate covers the wired demonstrator. It excludes a helmet, real wear sensors, wireless hardware and any vehicle actuator.
+
+| Part | Quantity | Budget (₹) |
+| --- | ---: | ---: |
+| Uno R3 compatible board | 1 | 550 |
+| Normally open switches | 2 | 30 |
+| Breadboard | 1 | 90 |
+| Jumper wire set | 1 | 60 |
+| USB data cable | 1 | 100 |
+| **LED demo** | | **830** |
+| Optional 16×2 I²C LCD | 1 | 200 |
+| **With display** | | **1,030** |
+
+[Download the editable parts list](docs/parts.csv)
+
+## 6. Results
+
+The [controller tests](tests/controller.cpp) passed locally. [GitHub Actions](https://github.com/karthikvivek05/helmet-interlock/actions/runs/50657284176) also compiled the Uno sketch and ran the tests. All timings below come from simulated timestamps.
+
+| Condition | Observed controller behavior |
+| --- | --- |
+| Both switches closed for 5 seconds at boot | Remained in startup check |
+| Either switch alone | No pulse |
+| Input lost after 1,499 ms | Verification cancelled |
+| Both active from 5,600 ms in the replay | Pulse began at 7,100 ms and ended at 7,450 ms |
+| Head input lost 1 ms into a pulse | Pulse stopped at the next sample |
+| Inputs closed again after completion | No second pulse |
+| 32-bit millisecond counter rolled over | Timing assertions passed |
+
+**Where it fails.** Two grounded inputs after startup can mimic a worn helmet. A stalled processor could hold the output high. The tests do not measure physical sensor accuracy, weather resistance, mechanical reliability or rider compliance. Physical testing remains open.
+
+## 7. Demo and pitch links
+
+- [22-second software demo](docs/demo.mp4) — Half-speed replay of the controller, including a failed attempt and one successful pulse. Download the MP4 if GitHub does not preview it.
+- [13-slide hackathon pitch](docs/pitch.pdf) — Problem, proposed wireless architecture, target riders and pilot plan.
+- [Hardware concept reference](docs/concept-reference.jpg) — The supplied image illustrates a handle-lock setup. Its actuator and LCD message differ from this LED demo. No verified build photograph or physical demo recording is available yet.
+
+## 8. Team
+
+**Joyal Jaison · Karthik Vivek · Sreejith S.**
+
+The team shares credit for the HelmetLock concept, system design, firmware proof of concept, testing and pitch.

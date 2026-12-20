@@ -1,0 +1,7 @@
+Item,Quantity,Unit budget INR,Line budget INR,Use
+Uno R3 compatible board,1,550,550,Required
+Normally open switches,2,15,30,Required
+Breadboard,1,90,90,Required
+Jumper wire set,1,60,60,Required
+USB data cable,1,100,100,Required
+16x2 LCD with I2C backpack,1,200,200,Optional
